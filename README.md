@@ -64,6 +64,10 @@ npx routecast estimate -m gemini-3.1-pro -i 250000 -o 2000
 
 # the full pricing/capability matrix, ranked for a workload
 npx routecast models --workload extraction
+
+# what else exists at this price point? (live OpenRouter catalog, ~550 models)
+npx routecast catalog list --max-price 0.50
+npx routecast catalog list --output-modalities all --require-output image
 ```
 
 Other data sources:
@@ -104,6 +108,15 @@ Routecast ships an MCP server, so agents can check costs *before* spending money
 All recommendations key off [`packages/pricing/data/models.json`](packages/pricing/data/models.json): per-model price tiers (including long-context cliffs), cache read/write multipliers, batch discounts, Intelligence Index, workload fitness (0–3), and deprecation dates.
 
 LLM pricing moves at multi-week cadence, so the matrix is built to be updated by pull request — it's pure JSON, validated by a Zod schema plus structural invariants in CI. **Honesty rules are enforced in the product:** every dollar figure shows its math, estimated prices are flagged (`pricingConfidence: "estimated"`), unknown models are surfaced as an explicit undercount warning (never silently $0), and stale pricing (>45 days) warns loudly. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+`routecast catalog refresh` does the legwork for that PR: it diffs the matrix against the live [OpenRouter model catalog](https://openrouter.ai/api/v1/models) and prints exactly what drifted.
+
+```bash
+routecast catalog refresh                              # dry run — report price/context drift and new models
+routecast catalog refresh --write --prices --context   # apply, then review the diff and open a PR
+```
+
+Upstream only ever contributes prices, context windows, aliases and brand-new models. Curated judgment the feed cannot know — Intelligence Index, workload fitness, multi-tier context cliffs, deprecations — is always preserved, and a curated model missing upstream is reported, never deleted. Models billed off the token meter (image, video, speech) are skipped rather than imported as "free".
 
 ## Architecture
 

@@ -24,6 +24,7 @@ import {
 } from "@routecast/pricing";
 import { Command } from "commander";
 import pc from "picocolors";
+import { registerCatalogCommand } from "./catalog.js";
 import { renderTerminal, usd } from "./render/terminal.js";
 
 const program = new Command();
@@ -253,6 +254,8 @@ program
     }
     console.log("");
   });
+
+registerCatalogCommand(program);
 
 program
   .command("ingest")
