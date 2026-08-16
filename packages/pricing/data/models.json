@@ -3,6 +3,29 @@
   "version": "2026.04.28",
   "models": [
     {
+      "key": "anthropic/claude-opus-5",
+      "provider": "anthropic",
+      "displayName": "Claude Opus 5",
+      "aliases": ["claude-opus-5", "claude-opus-5-2*"],
+      "contextWindow": 1000000,
+      "tiers": [{ "upToContextTokens": null, "inputPerMtok": 5.0, "outputPerMtok": 25.0 }],
+      "cache": { "readMultiplier": 0.1, "writeMultiplier": 1.25, "minCacheableTokens": 512 },
+      "batchDiscount": 0.5,
+      "reasoningBilledAs": "output",
+      "intelligenceIndex": 60,
+      "workloadFitness": {
+        "chat": 3,
+        "rag-short": 3,
+        "rag-long": 3,
+        "coding": 3,
+        "agentic-loop": 3,
+        "extraction": 3,
+        "summarization": 3
+      },
+      "pricingConfidence": "confirmed",
+      "notes": "$5/$25 confirmed against Anthropic's published rates 2026-08-16. 512-token cache minimum (half Opus 4.8's). Aliases deliberately exclude claude-opus-5-fast, which is a separate $10/$50 model. Intelligence Index is an estimate."
+    },
+    {
       "key": "anthropic/claude-opus-4-8",
       "provider": "anthropic",
       "displayName": "Claude Opus 4.8",
@@ -100,11 +123,11 @@
       "displayName": "Claude Fable 5",
       "aliases": ["claude-fable-5*"],
       "contextWindow": 1000000,
-      "tiers": [{ "upToContextTokens": null, "inputPerMtok": 5.0, "outputPerMtok": 25.0 }],
-      "cache": { "readMultiplier": 0.1, "writeMultiplier": 1.25, "minCacheableTokens": 1024 },
+      "tiers": [{ "upToContextTokens": null, "inputPerMtok": 10.0, "outputPerMtok": 50.0 }],
+      "cache": { "readMultiplier": 0.1, "writeMultiplier": 1.25, "minCacheableTokens": 512 },
       "batchDiscount": 0.5,
       "reasoningBilledAs": "output",
-      "intelligenceIndex": 58,
+      "intelligenceIndex": 62,
       "workloadFitness": {
         "chat": 3,
         "rag-short": 3,
@@ -114,8 +137,31 @@
         "extraction": 3,
         "summarization": 3
       },
-      "pricingConfidence": "estimated",
-      "notes": "Pricing not published in the source report — estimated at Opus tier. Corrections via PR welcome."
+      "pricingConfidence": "confirmed",
+      "notes": "$10/$50 confirmed against Anthropic's published rates 2026-08-16 — the earlier $5/$25 was an unverified guess at Opus tier and understated this model by half. 512-token cache minimum. Intelligence Index is an estimate, ranked above Opus 5 per Anthropic's own tiering."
+    },
+    {
+      "key": "anthropic/claude-sonnet-5",
+      "provider": "anthropic",
+      "displayName": "Claude Sonnet 5",
+      "aliases": ["claude-sonnet-5", "claude-sonnet-5-2*"],
+      "contextWindow": 1000000,
+      "tiers": [{ "upToContextTokens": null, "inputPerMtok": 3.0, "outputPerMtok": 15.0 }],
+      "cache": { "readMultiplier": 0.1, "writeMultiplier": 1.25, "minCacheableTokens": 1024 },
+      "batchDiscount": 0.5,
+      "reasoningBilledAs": "output",
+      "intelligenceIndex": 56,
+      "workloadFitness": {
+        "chat": 3,
+        "rag-short": 3,
+        "rag-long": 3,
+        "coding": 3,
+        "agentic-loop": 3,
+        "extraction": 3,
+        "summarization": 3
+      },
+      "pricingConfidence": "confirmed",
+      "notes": "Standing rate $3/$15 per Anthropic's published pricing (confirmed 2026-08-16). An introductory $2/$10 applies through 2026-08-31 — gateways list the promo rate, so this entry deliberately prices the rate that outlives it rather than under-forecasting from September. Intelligence Index is an estimate."
     },
     {
       "key": "anthropic/claude-sonnet-4-6",
