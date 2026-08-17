@@ -6,8 +6,9 @@ import {
   STALENESS_THRESHOLD_DAYS,
   snapshotAgeDays,
 } from "@routecast/pricing";
+import { type BillingMode, planMonthlyUsd } from "../billing/mode.js";
 import type { EnrichedEvent, UsageEvent } from "../events/schema.js";
-import { type AnalyzerContext, type Finding, severityRank } from "./analyzer.js";
+import { type AnalyzerContext, type Finding, severityRank, usd as usdFmt } from "./analyzer.js";
 import { analyzeCache } from "./cache.js";
 import { analyzeCliffs } from "./cliffs.js";
 import { computeForecast, type Forecast } from "./forecast.js";
@@ -20,6 +21,13 @@ export interface AnalyzeOptions extends RoutingOptions {
   /** Injected clock for deterministic tests. */
   now?: Date;
   windowDays?: number;
+  /**
+   * How this traffic is actually billed. Defaults to `unknown`, which reports list-price
+   * totals as spend — correct for API billing. Pass a subscription mode and the report
+   * reframes totals as value received and withholds cross-provider routing advice, which
+   * inverts when the current marginal cost is zero.
+   */
+  billing?: BillingMode;
 }
 
 export interface ModelTotal {
@@ -37,6 +45,11 @@ export interface Report {
   generatedAt: string;
   window: { from: string; to: string; days: number };
   pricing: { asOf: string; version: string; ageDays: number };
+  /**
+   * How the traffic is billed, and therefore what `totals.costUsd` means:
+   * money spent (`api`/`unknown`) or list-price value received (`subscription`).
+   */
+  billing: BillingMode;
   totals: {
     events: number;
     costUsd: number;
@@ -153,14 +166,49 @@ export function runAnalysis(rawEvents: UsageEvent[], opts: AnalyzeOptions = {}):
   }
 
   // Analyzers
+  const billing: BillingMode = opts.billing ?? { type: "unknown", source: "not detected" };
+  const onSubscription = billing.type === "subscription";
+
   const { forecast, findings: forecastFindings } = computeForecast(events, ctx);
   const findings: Finding[] = [
     ...forecastFindings,
-    ...analyzeRouting(events, ctx, opts),
+    // Routing recommendations compare list prices. On a subscription the current marginal
+    // cost is zero, so "switch to a cheaper model to save $X" is not a saving — it is $X of
+    // new spend. Withhold them rather than invert the user's decision.
+    ...(onSubscription ? [] : analyzeRouting(events, ctx, opts)),
     ...analyzeReasoning(events, ctx),
     ...analyzeCache(events, ctx),
     ...analyzeCliffs(events, ctx),
   ];
+
+  if (onSubscription) {
+    const monthly = planMonthlyUsd(billing.planTier);
+    const projected = forecast.monthEndUsdP50;
+    const planLabel = billing.plan ?? "subscription";
+    const ratio = monthly && monthly > 0 ? projected / monthly : null;
+    findings.push({
+      analyzer: "billing",
+      severity: "info",
+      title: `${planLabel}: figures are list-price value, not money spent`,
+      detail:
+        `Billing detected as a ${planLabel} subscription (${billing.source}), so this traffic ` +
+        `has no per-token cost — the flat fee covers it${billing.extraUsageEnabled ? ", though extra usage beyond plan limits does bill per token" : " and extra usage billing is off"}. ` +
+        `Every dollar figure in this report is what the same tokens would cost at provider list rates. ` +
+        (monthly !== null
+          ? `Against the ${planLabel} list price of ${usdFmt(monthly)}/mo, the ${usdFmt(projected)}/mo projected here is ${ratio && ratio >= 1 ? `${ratio.toFixed(1)}× the subscription price` : `${Math.round((ratio ?? 0) * 100)}% of the subscription price — API billing could be cheaper at this volume`}. `
+          : "") +
+        `Cross-provider routing recommendations are withheld: moving this traffic to a metered API ` +
+        `would add real cost against a current marginal cost of zero.`,
+      confidence: "high",
+      data: {
+        billingType: billing.type,
+        plan: billing.plan,
+        planMonthlyUsd: monthly,
+        projectedListValueUsd: round2(projected),
+        extraUsageEnabled: billing.extraUsageEnabled,
+      },
+    });
+  }
 
   if (unknown.size > 0) {
     const list = [...unknown.entries()].sort((a, b) => b[1] - a[1]);
@@ -204,6 +252,7 @@ export function runAnalysis(rawEvents: UsageEvent[], opts: AnalyzeOptions = {}):
     generatedAt: now.toISOString(),
     window: { from: from.toISOString(), to: now.toISOString(), days: windowDays },
     pricing: { asOf: snapshot.asOf, version: snapshot.version, ageDays },
+    billing,
     totals: {
       events: events.length,
       costUsd: round2(costUsd),

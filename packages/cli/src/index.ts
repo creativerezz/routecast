@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { writeFile } from "node:fs/promises";
 import {
+  detectBillingMode,
   detectSources,
   EventStore,
   ingestClaudeCode,
@@ -78,15 +79,20 @@ interface AnalyzeFlags {
   md?: boolean;
   verbose?: boolean;
   maxIqDrop: string;
+  assumeApiBilling?: boolean;
 }
 
 async function buildReport(flags: AnalyzeFlags): Promise<Report> {
   const windowDays = parseSince(flags.since);
   const quiet = Boolean(flags.json || flags.md);
   const events = await gatherEvents({ windowDays, dir: flags.dir, quiet });
+  const billing = flags.assumeApiBilling
+    ? { type: "api" as const, source: "--assume-api-billing" }
+    : await detectBillingMode();
   return runAnalysis(events, {
     windowDays,
     maxIntelligenceDrop: Number(flags.maxIqDrop),
+    billing,
   });
 }
 
@@ -103,7 +109,11 @@ const withAnalyzeFlags = (cmd: Command) =>
     .option("--json", "emit the full report as JSON")
     .option("--md", "emit the report as markdown")
     .option("--verbose", "show the math behind each finding")
-    .option("--max-iq-drop <points>", "Intelligence Index drop tolerated by routing recs", "5");
+    .option("--max-iq-drop <points>", "Intelligence Index drop tolerated by routing recs", "5")
+    .option(
+      "--assume-api-billing",
+      "treat traffic as per-token API billing even on a detected subscription",
+    );
 
 program
   .name("routecast")

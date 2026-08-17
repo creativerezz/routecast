@@ -40,8 +40,18 @@ export function renderTerminal(report: Report, opts: { verbose?: boolean } = {})
     ),
   );
   out.push("");
+  // On a subscription the flat fee already covers these tokens, so list-price totals are
+  // value received, not money spent. Labeling them "SPEND" would overstate outlay.
+  const onSubscription = report.billing.type === "subscription";
+  if (onSubscription) {
+    out.push(
+      pc.dim(
+        `billing ${report.billing.plan ?? "subscription"} — flat fee, no per-token cost. figures below are list-price value.`,
+      ),
+    );
+  }
   out.push(
-    `${pc.bold("SPEND")}     ${pc.bold(usd(t.costUsd))} computed` +
+    `${pc.bold(onSubscription ? "VALUE" : "SPEND")}     ${pc.bold(usd(t.costUsd))} ${onSubscription ? "at list price" : "computed"}` +
       (t.cacheSavedUsd > 0 ? pc.green(`   cache saved ${usd(t.cacheSavedUsd)}`) : "") +
       (t.reasoningUsd > 0 ? pc.magenta(`   reasoning ${usd(t.reasoningUsd)}`) : ""),
   );

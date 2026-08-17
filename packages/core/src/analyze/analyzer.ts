@@ -4,7 +4,7 @@ export type Severity = "info" | "recommendation" | "warning" | "critical";
 export type Confidence = "high" | "medium" | "low";
 
 export interface Finding {
-  analyzer: "forecast" | "routing" | "reasoning" | "cache" | "cliffs" | "pipeline";
+  analyzer: "forecast" | "routing" | "reasoning" | "cache" | "cliffs" | "pipeline" | "billing";
   severity: Severity;
   title: string;
   /** Human paragraph that always shows the math behind any claim. */
