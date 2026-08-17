@@ -52,6 +52,26 @@ One JSON object per line. Minimum: `ts` (or `timestamp`), `model`, token counts.
 - Anthropic reports no reasoning split; reasoning is estimated from thinking-block text at chars/4 and flagged `reasoningEstimated`.
 - The log format is undocumented and may drift between versions: the adapter skips what it can't parse and reports skip counts.
 
+## Catalog sources (keeping the matrix fresh)
+
+The pricing matrix is hand-curated, but prices go stale in weeks. `@routecast/pricing/src/sources/` is a separate, offline-by-default layer that refreshes it — it is **not** part of the analysis pipeline above and never runs during `analyze`.
+
+```
+OpenRouter /api/v1/models ──► openrouter.ts ──► ModelEntry[] ──► merge.ts ──► PricingSnapshot
+   (~550 models, no auth)      fetch/filter/      (lossy, all      (curated       (validated,
+                               convert            "estimated")      wins)          then written)
+```
+
+- **`openrouter.ts`** fetches and converts. Conversion is deliberately lossy — the feed has no Intelligence Index, no workload fitness, and no context-tier cliffs, so every converted entry carries a single unbounded tier and `pricingConfidence: "estimated"`.
+- **`merge.ts`** folds a converted catalog into a curated snapshot and returns `{snapshot, changes}` without touching disk. Upstream contributes only prices, context windows, aliases, and new models, each behind its own opt-in; everything else is preserved, and nothing is deleted.
+
+Two invariants make the merge safe to run unattended:
+
+- **Order is priority.** `createResolver` is first-match-wins, so appending a model whose id falls under a broader curated glob would silently price its traffic at the general model's rate. The merge inserts such a model *ahead* of the glob and names the ids that changed hands. An id claimed *exactly* by a curated entry is treated as editorial intent, not a collision — reported, never auto-resolved.
+- **Unpriceable models are refused, not imported at $0.** Anything that would enter the matrix as a free text model — non-text output, `$0` multimodal with no meter, meta-routers — is skipped with a reason.
+
+Full reference: [`catalog.md`](catalog.md).
+
 ## Tier semantics (pricing cliffs)
 
 The tier whose range contains the **total prompt size** (input + cacheRead + cacheWrite) prices **all** tokens in the request. That matches provider behavior for Gemini 3.1 Pro (>200K) and GPT-5.5 (>272K): the whole request is repriced, not the marginal tokens.

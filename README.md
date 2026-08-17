@@ -68,6 +68,9 @@ npx routecast models --workload extraction
 # what else exists at this price point? (live OpenRouter catalog, ~550 models)
 npx routecast catalog list --max-price 0.50
 npx routecast catalog list --output-modalities all --require-output image
+
+# has the bundled pricing drifted from the live market?
+npx routecast catalog refresh
 ```
 
 Other data sources:
@@ -109,14 +112,21 @@ All recommendations key off [`packages/pricing/data/models.json`](packages/prici
 
 LLM pricing moves at multi-week cadence, so the matrix is built to be updated by pull request — it's pure JSON, validated by a Zod schema plus structural invariants in CI. **Honesty rules are enforced in the product:** every dollar figure shows its math, estimated prices are flagged (`pricingConfidence: "estimated"`), unknown models are surfaced as an explicit undercount warning (never silently $0), and stale pricing (>45 days) warns loudly. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-`routecast catalog refresh` does the legwork for that PR: it diffs the matrix against the live [OpenRouter model catalog](https://openrouter.ai/api/v1/models) and prints exactly what drifted.
+`routecast catalog` does the legwork for that PR. It reads the live [OpenRouter model catalog](https://openrouter.ai/api/v1/models) — ~550 models, public, no auth — to answer "what else is out there?" and "what drifted?"
 
 ```bash
-routecast catalog refresh                              # dry run — report price/context drift and new models
+routecast catalog list --max-price 0.50                # what exists at this price point?
+routecast catalog refresh                              # dry run — price/context drift and new models
 routecast catalog refresh --write --prices --context   # apply, then review the diff and open a PR
 ```
 
-Upstream only ever contributes prices, context windows, aliases and brand-new models. Curated judgment the feed cannot know — Intelligence Index, workload fitness, multi-tier context cliffs, deprecations — is always preserved, and a curated model missing upstream is reported, never deleted. Models billed off the token meter (image, video, speech) are skipped rather than imported as "free".
+Upstream only ever contributes prices, context windows, aliases and brand-new models, and only where you opt in. Curated judgment the feed cannot know — Intelligence Index, workload fitness, multi-tier context cliffs, deprecations — is always preserved; a curated model missing upstream is reported, never deleted; and adopting an upstream price downgrades its `pricingConfidence` to `estimated`, because a gateway list price is not a provider-doc price.
+
+The refresh is opinionated about bad data, because the failure mode is a wrong recommendation rather than an error. Image, video, and speech models report `prompt: "0"` while billing on a different meter — imported naively, all 45 of them become *free text models* and get recommended as the cheapest way to generate text. Those are refused, along with `$0` multimodal models the feed never priced and the `openrouter/auto` meta-routers. Resolution order is treated as load-bearing too: a new model whose id falls under a broader curated glob is ordered ahead of it, so `gpt-5.5-pro` traffic isn't silently billed at `gpt-5.5` rates.
+
+**Full reference: [`docs/catalog.md`](docs/catalog.md)** — every flag, the merge guarantees, the feed's quirks, and the programmatic API.
+
+> One caveat worth internalizing: gateway feeds carry **promotional prices with no expiry field**. `claude-sonnet-5` currently lists at $2/$10 upstream — an introductory rate lapsing 2026-08-31, against a standing $3/$15. Check the provider's own pricing page before accepting a suspiciously low row.
 
 ## Architecture
 
