@@ -19,8 +19,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Version
 - **`aliasMatches(glob, rawId)`** exported from `@routecast/pricing`, for asking whether an alias glob covers a raw model id.
 - **Claude Opus 5** (`$5/$25`) and **Claude Sonnet 5** (`$3/$15`) added to the pricing matrix. Both verified against Anthropic's published rates on 2026-08-16 and marked `pricingConfidence: "confirmed"`.
 
+- **Billing-mode detection** (`detectBillingMode()` in `@routecast/core`). Resolves whether local traffic is billed per token or covered by a Claude Pro/Max seat, and feeds the result into `runAnalysis` as a real input rather than a display flag. The report gains a `billing` field; `--assume-api-billing` forces the metered framing. See [Billing modes](README.md#billing-modes).
+
 ### Fixed
 
+- **Routing recommendations were inverted for subscription users — the most consequential bug in this release.** On a Claude Pro/Max seat the marginal cost per token is zero, so "route agentic-loop traffic from Claude Opus 5 to GPT-5.4 (~$78/mo)" is not a saving: acting on it moves $78/mo from nothing to a metered bill. It was the top-ranked finding on a real Max 5x account for three consecutive runs. Cross-provider routing findings are now withheld on a subscription, with the reason stated, rather than re-scored — one side is metered and the other is already paid for, so no adjusted arithmetic makes the comparison honest.
+- **List-price totals were labeled `SPEND` regardless of how the user pays.** For a Max 5x seat that overstated actual outlay by roughly 2.6×. The header now reads `VALUE … at list price` on a detected subscription, names the plan, and sizes projected usage against the plan's list price in both directions — flagging when a subscription is good value *and* when metered billing would be cheaper. Cache, cliff, reasoning, and forecast findings are unchanged: token efficiency is worth the same under either billing mode.
 - **Claude Fable 5 was priced at `$5/$25`; the real rate is `$10/$50`.** The original entry was an unverified guess "at Opus tier" and understated the model by half.
 - **Opus 5 and Sonnet 5 were missing from the matrix entirely.** On a real Claude Code workload they accounted for the large majority of traffic, so roughly 84% of events priced as unknown and the analyzer reported about an eighth of actual spend. To the product's credit it refused to call them `$0` and raised an explicit undercount warning rather than quietly reporting a wrong total — but the headline number is the one people read. With all three entries corrected, every event prices and the warning clears.
 - **Cache minimum corrected to 512 tokens** for Opus 5 and Fable 5 (was 1024).
@@ -42,6 +46,7 @@ These are the non-obvious calls behind the catalog source, each covered by a tes
 - **Adopting an upstream price downgrades `pricingConfidence` to `"estimated"`** and stamps dated provenance into `notes`. A gateway list price is not a provider-doc price, and the product's honesty rules should keep flagging it.
 - **Context-price cliffs are never overwritten.** The feed publishes one flat price per model, so adopting it for a curated multi-tier entry would erase exactly the cliff Routecast exists to warn about. Reported as `cliff-preserved` and skipped even with `--prices`.
 - **Nothing is ever deleted.** A curated model missing upstream is reported as `not-upstream` and kept.
+- **Billing detection never guesses.** An explicit `ANTHROPIC_API_KEY` means per-token billing and wins over any subscription on the account; an unrecognized plan tier reports `unknown` and keeps the metered framing. A wrong billing mode silently inverts the routing advice, which is precisely the failure this feature exists to prevent — so the safe default is the one that changes nothing.
 
 ### Verification
 

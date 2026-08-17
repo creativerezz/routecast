@@ -4,12 +4,40 @@
 
 ```
 ingest adapters → UsageEvent[] → dedup + window → enrich → analyzers → Report → renderers
+                                                              ▲
+                                              billing mode ───┘  (gates which findings apply)
 ```
 
 - **Ingest adapters** (`@routecast/core/src/ingest/`) normalize each source into `UsageEvent`. They are lenient by design: malformed lines are counted and skipped, never fatal.
 - **Enrichment** resolves the raw model id against the pricing matrix (`@routecast/pricing`), computes a cost breakdown (cache-aware, tier-aware), and classifies the workload from token shape + session density.
 - **Analyzers** each return `Finding[]` with `severity` (critical/warning/recommendation/info), `confidence` (high/medium/low), optional `estimatedMonthlySavingsUsd`, and a `detail` paragraph that always shows the math.
 - **Report** is plain JSON — the terminal renderer (CLI), markdown renderer (core), and MCP tools all consume the same model.
+
+## Billing mode
+
+`detectBillingMode()` (`@routecast/core/src/billing/`) resolves how the traffic is paid for, and `runAnalysis` takes the result as input. It is not a display flag — it changes which findings are meaningful.
+
+```
+~/.claude.json (oauthAccount.organizationRateLimitTier)  ─┐
+ANTHROPIC_API_KEY (wins when set)                        ─┼─► BillingMode ──► runAnalysis
+                                                          ─┘                    │
+                                                                                ▼
+                                                    report.billing + finding gating
+```
+
+| Mode | `totals.costUsd` means | Routing findings |
+|---|---|---|
+| `api` | Money spent | Emitted |
+| `subscription` | List-price value received against a flat fee | **Suppressed** |
+| `unknown` | Assumed money spent | Emitted |
+
+The cost engine is unchanged — it always computes list-price cost, which is the correct input for both modes. What changes is the claim made about that number, and whether a cross-provider comparison is meaningful at all.
+
+**Why routing findings are suppressed rather than re-scored.** A routing recommendation compares two list prices. On a subscription the current side is already paid for, so its marginal cost is zero and the "saving" is really new spend at the destination. There is no adjusted arithmetic that makes the comparison honest, so the finding is withheld and the reason is stated in a `billing` finding.
+
+Cache, cliff, reasoning, and forecast analyzers are unaffected: they measure token efficiency, which has the same value under either billing mode.
+
+Detection is deliberately conservative. An unrecognized plan tier reports `unknown` and keeps the metered framing, because a wrong billing mode inverts the advice — the failure Routecast most needs to avoid. `--assume-api-billing` forces `api` for modeling a migration off a subscription.
 
 ## Normalized event schema
 

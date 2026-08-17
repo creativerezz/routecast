@@ -54,4 +54,5 @@ Try your changes against real data: `node packages/cli/dist/index.js analyze --v
 - **Analyzer, not gateway.** Routecast never sits in the request path.
 - **Show the math.** Every finding's `detail` must contain the formula behind any dollar claim.
 - **Never fake precision.** Estimates carry `confidence` and are labeled (estimated reasoning tokens, heuristic workload classification, assumed cacheable share). Unknown models are an explicit warning, never silently $0.
+- **Know what the number means before naming it.** The cost engine computes list-price cost; whether that is *spend* depends on how the user pays. On a flat-fee subscription it is value received, and a recommendation to route traffic to a cheaper metered model is a net loss, not a saving. Any new analyzer that compares costs across providers must check `report.billing` and withhold itself when the comparison isn't meaningful — see [`docs/architecture.md`](docs/architecture.md#billing-mode). Wrong advice is worse than no advice.
 - **Skip, don't crash.** Ingest adapters must tolerate malformed lines and report skip counts.
