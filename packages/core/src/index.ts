@@ -10,6 +10,8 @@ export { analyzeReasoning } from "./analyze/reasoning.js";
 export type { RoutingCandidate, RoutingOptions } from "./analyze/routing.js";
 export { analyzeRouting, rankCandidates } from "./analyze/routing.js";
 export { classifyWorkload, sessionCallCounts } from "./analyze/workload.js";
+export type { BillingMode, BillingType, DetectBillingOptions } from "./billing/mode.js";
+export { detectBillingMode, planMonthlyUsd } from "./billing/mode.js";
 export type { EnrichedEvent, UsageEvent } from "./events/schema.js";
 export { tokenCountsSchema, usageEventSchema } from "./events/schema.js";
 export { defaultStoreDir, EventStore } from "./events/store.js";

@@ -9,6 +9,8 @@ Routecast reads the usage data you already have — Claude Code session logs, Op
 3. **Where your thinking tokens went** — reasoning-token attribution, the single largest source of underforecast spend on reasoning models
 4. **What's silently overcharging you** — cache opportunities, long-context pricing cliffs (Gemini 3.1 Pro doubles input above 200K; GPT-5.5 reprices above 272K), and model deprecations
 
+It also knows **how you pay**. On a Claude Pro/Max subscription your marginal cost per token is zero, so list-price totals are value received rather than money spent — and "switch to a cheaper model to save $78/mo" stops being a saving and becomes $78/mo of new spend. Routecast detects the difference and reframes accordingly. See [Billing modes](#billing-modes).
+
 Zero proxying. Zero config to try. Your keys and logs never leave your machine.
 
 ```
@@ -56,6 +58,9 @@ npx routecast analyze
 # the math behind every finding
 npx routecast analyze --verbose
 
+# on a Claude Pro/Max seat? price it as if you were paying per token instead
+npx routecast analyze --assume-api-billing
+
 # month-end projection only
 npx routecast forecast
 
@@ -64,6 +69,13 @@ npx routecast estimate -m gemini-3.1-pro -i 250000 -o 2000
 
 # the full pricing/capability matrix, ranked for a workload
 npx routecast models --workload extraction
+
+# what else exists at this price point? (live OpenRouter catalog, ~550 models)
+npx routecast catalog list --max-price 0.50
+npx routecast catalog list --output-modalities all --require-output image
+
+# has the bundled pricing drifted from the live market?
+npx routecast catalog refresh
 ```
 
 Other data sources:
@@ -73,6 +85,41 @@ routecast ingest jsonl my-usage.jsonl     # documented generic format (docs/arch
 routecast ingest otlp traces.json         # OTLP/JSON with gen_ai.* attributes (OpenLLMetry)
 routecast ingest claude-code ~/some/dir   # explicit Claude Code transcripts
 ```
+
+## Billing modes
+
+Most cost tools assume every token is metered. That assumption is wrong for anyone on a Claude Pro/Max seat, an OpenAI ChatGPT plan, or any other flat-fee arrangement — and it fails in a way that produces *confidently wrong advice*, not just a mislabeled number.
+
+Routecast detects how your traffic is actually billed and changes what it reports:
+
+| | Detected `api` / `unknown` | Detected `subscription` |
+|---|---|---|
+| Header | `SPEND $260 computed` | `VALUE $260 at list price` |
+| What the number means | Money that left your account | What these tokens would cost at list rates |
+| Cross-provider routing recs | Shown | **Withheld** |
+| Cache / cliff / reasoning findings | Shown | Shown — token efficiency is worth the same either way |
+
+```
+⚡ routecast · cost intelligence for AI agents
+window 30d · 2,399 events · pricing as of 2026-04-28 (111d old)
+
+billing Claude Max 5x — flat fee, no per-token cost. figures below are list-price value.
+VALUE     $260 at list price   cache saved $1,238   reasoning $0.66
+FORECAST  2026-08  $276 p50 · $710 p90 · $1,459 p99  (empirical, 17d observed)
+
+ ℹ  info   Claude Max 5x: figures are list-price value, not money spent
+      Against the Claude Max 5x list price of $100/mo, the $277/mo projected here is 2.8×
+      the subscription price. Cross-provider routing recommendations are withheld: moving
+      this traffic to a metered API would add real cost against a current marginal cost of zero.
+```
+
+**Why routing advice is withheld rather than re-scored.** "Route agentic-loop traffic from Claude Opus 5 to GPT-5.4 (~$78/mo)" is a real saving when you pay per token and an active loss when you don't — acting on it moves $78/mo from zero to a metered bill. Restating it with adjusted arithmetic would imply the two sides are comparable; one is metered and the other is already paid for. So the finding is suppressed and the reason is stated.
+
+**How detection works.** An explicit `ANTHROPIC_API_KEY` means per-token billing regardless of any subscription on the account, and wins. Otherwise the OAuth plan tier in `~/.claude.json` identifies a Pro/Max seat. Anything unrecognized reports `unknown` and keeps the metered framing — a wrong billing mode silently inverts the advice, so Routecast never guesses.
+
+**Overriding it.** `--assume-api-billing` forces the metered framing on a detected subscription. That's the honest way to answer "should I move to API billing?" — run it and compare the projection against your seat price. Above roughly 1× you're getting value from the subscription; below it, metered billing is cheaper.
+
+The `billing` field is on the JSON report too, so MCP consumers and `--json` pipelines see the same distinction.
 
 ## Your agents can ask what they cost (MCP)
 
@@ -103,7 +150,23 @@ Routecast ships an MCP server, so agents can check costs *before* spending money
 
 All recommendations key off [`packages/pricing/data/models.json`](packages/pricing/data/models.json): per-model price tiers (including long-context cliffs), cache read/write multipliers, batch discounts, Intelligence Index, workload fitness (0–3), and deprecation dates.
 
-LLM pricing moves at multi-week cadence, so the matrix is built to be updated by pull request — it's pure JSON, validated by a Zod schema plus structural invariants in CI. **Honesty rules are enforced in the product:** every dollar figure shows its math, estimated prices are flagged (`pricingConfidence: "estimated"`), unknown models are surfaced as an explicit undercount warning (never silently $0), and stale pricing (>45 days) warns loudly. See [CONTRIBUTING.md](CONTRIBUTING.md).
+LLM pricing moves at multi-week cadence, so the matrix is built to be updated by pull request — it's pure JSON, validated by a Zod schema plus structural invariants in CI. **Honesty rules are enforced in the product:** every dollar figure shows its math, estimated prices are flagged (`pricingConfidence: "estimated"`), unknown models are surfaced as an explicit undercount warning (never silently $0), stale pricing (>45 days) warns loudly, and a dollar figure is never called "spend" when the billing mode says it isn't ([Billing modes](#billing-modes)). See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+`routecast catalog` does the legwork for that PR. It reads the live [OpenRouter model catalog](https://openrouter.ai/api/v1/models) — ~550 models, public, no auth — to answer "what else is out there?" and "what drifted?"
+
+```bash
+routecast catalog list --max-price 0.50                # what exists at this price point?
+routecast catalog refresh                              # dry run — price/context drift and new models
+routecast catalog refresh --write --prices --context   # apply, then review the diff and open a PR
+```
+
+Upstream only ever contributes prices, context windows, aliases and brand-new models, and only where you opt in. Curated judgment the feed cannot know — Intelligence Index, workload fitness, multi-tier context cliffs, deprecations — is always preserved; a curated model missing upstream is reported, never deleted; and adopting an upstream price downgrades its `pricingConfidence` to `estimated`, because a gateway list price is not a provider-doc price.
+
+The refresh is opinionated about bad data, because the failure mode is a wrong recommendation rather than an error. Image, video, and speech models report `prompt: "0"` while billing on a different meter — imported naively, all 45 of them become *free text models* and get recommended as the cheapest way to generate text. Those are refused, along with `$0` multimodal models the feed never priced and the `openrouter/auto` meta-routers. Resolution order is treated as load-bearing too: a new model whose id falls under a broader curated glob is ordered ahead of it, so `gpt-5.5-pro` traffic isn't silently billed at `gpt-5.5` rates.
+
+**Full reference: [`docs/catalog.md`](docs/catalog.md)** — every flag, the merge guarantees, the feed's quirks, and the programmatic API.
+
+> One caveat worth internalizing: gateway feeds carry **promotional prices with no expiry field**. `claude-sonnet-5` currently lists at $2/$10 upstream — an introductory rate lapsing 2026-08-31, against a standing $3/$15. Check the provider's own pricing page before accepting a suspiciously low row.
 
 ## Architecture
 
